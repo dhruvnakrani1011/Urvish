@@ -163,12 +163,18 @@ td.n,th.n{text-align:right}
 <div id="print"></div>
 
 <script>
+/* ====== ONE-TIME SETUP: paste your Apps Script Web App URL here before uploading ====== */
+const API_URL = '';   // e.g. 'https://script.google.com/macros/s/XXXX/exec'
+const API_KEY = '';   // only if you set API_KEY in Code.gs
+/* ================================================================================== */
 const $ = s => document.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const money = n => Number(n || 0).toLocaleString('en-IN', {maximumFractionDigits: 2});
 const fdate = d => d ? new Date(d).toLocaleString('en-IN', {day:'2-digit',month:'short',year:'2-digit',hour:'2-digit',minute:'2-digit'}) : '';
 const S = {products:{}, bills:[], items:{}, cart:[]};
-let cfg = Object.assign({lw:50, lh:25, mode:'roll', cols:4, shop:'Stock & Billing'}, JSON.parse(localStorage.getItem('stockCfg') || '{}'));
+const SHARED = ['shop','addr','lw','lh','mode','cols'];
+let cfg = Object.assign({url:API_URL, key:API_KEY, lw:50, lh:25, mode:'roll', cols:4, shop:'Stock & Billing'}, JSON.parse(localStorage.getItem('stockCfg') || '{}'));
+if(!cfg.url) cfg.url = API_URL; if(!cfg.key) cfg.key = API_KEY;
 
 function toast(m){const t=$('#toast');t.textContent=m;t.style.display='block';clearTimeout(t._h);t._h=setTimeout(()=>t.style.display='none',3000)}
 function busy(on){$('#status').textContent=on?'Working…':''}
@@ -187,10 +193,21 @@ function fillCfg(){
   $('#cfgAddr').value=cfg.addr||'';$('#cfgLw').value=cfg.lw;$('#cfgLh').value=cfg.lh;$('#cfgMode').value=cfg.mode;$('#cfgCols').value=cfg.cols;
   $('#shopTitle').textContent=cfg.shop||'Stock & Billing';
 }
-function saveCfg(){
-  cfg={url:$('#cfgUrl').value.trim(),key:$('#cfgKey').value.trim(),shop:$('#cfgShop').value.trim(),addr:$('#cfgAddr').value.trim(),
+async function saveCfg(){
+  cfg={url:$('#cfgUrl').value.trim()||API_URL,key:$('#cfgKey').value.trim()||API_KEY,shop:$('#cfgShop').value.trim(),addr:$('#cfgAddr').value.trim(),
        lw:Number($('#cfgLw').value)||50,lh:Number($('#cfgLh').value)||25,mode:$('#cfgMode').value,cols:Number($('#cfgCols').value)||4};
-  localStorage.setItem('stockCfg',JSON.stringify(cfg));fillCfg();toast('Settings saved');load();
+  localStorage.setItem('stockCfg',JSON.stringify({url:cfg.url,key:cfg.key}));
+  fillCfg();
+  try{
+    const shared={};SHARED.forEach(k=>shared[k]=cfg[k]);
+    await api('saveSettings',{settings:shared});
+    toast('Settings saved for all devices');load();
+  }catch(e){toast(e.message)}
+}
+function applyServerSettings(s){
+  if(!s) return;
+  SHARED.forEach(k=>{if(s[k]!==undefined&&s[k]!=='') cfg[k]=['lw','lh','cols'].includes(k)?Number(s[k]):s[k]});
+  fillCfg();
 }
 
 /* ---------- API ---------- */
@@ -208,6 +225,7 @@ async function load(){
   try{
     const d=await api('getData');
     S.products={};d.products.forEach(p=>S.products[String(p.Code).toUpperCase()]=p);
+    applyServerSettings(d.settings);
     S.bills=d.bills;S.items={};d.items.forEach(i=>(S.items[i.BillNo]=S.items[i.BillNo]||[]).push(i));
     renderAll();
   }catch(e){toast(e.message)}
